@@ -295,7 +295,7 @@
     var bar = document.createElement('div'); bar.id = 'cl-banner';
     var uds = Object.values(cart).reduce(function(s, i){ return s + i.qty; }, 0);
     bar.innerHTML = '<b>📦 Pedido de ' + escT(o.cl || 'cliente') + '</b><span>' + Object.keys(cart).length + ' referencias · ' + uds + ' uds</span>' +
-      '<span style="color:var(--muted)">Usa “⬇ XLSX” en la orden para bajarlo.</span>' +
+      '<span style="color:var(--muted)">Usa “⬇ Excel” o “⬇ PDF” en la orden para bajarlo.</span>' +
       (miss.length ? '<span style="color:var(--yellow)">⚠ Ya no están en el catálogo: ' + escT(miss.join(', ')) + '</span>' : '');
     var sb = document.querySelector('.stats-bar'); if(sb) sb.parentNode.insertBefore(bar, sb.nextSibling);
   }

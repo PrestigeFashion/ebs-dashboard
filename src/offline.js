@@ -186,7 +186,7 @@
       if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});
       var c = await caches.open('cv-fotos-v1');
       try { var pg = await caches.open('cv-pagina-v1'); var r0 = await fetch('./', { cache: 'no-store' }); if(r0.ok) await pg.put('./', r0); } catch(e){}
-      try { var lb = await caches.open('cv-libs-v1'); var x = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'; if(!(await lb.match(x))) await lb.put(x, await fetch(x, { mode: 'no-cors' })); } catch(e){}
+      try { var lb = await caches.open('cv-libs-v1'); var xs = ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'].concat(window.__pedidoLibs || []); for(var xi = 0; xi < xs.length; xi++){ var x = xs[xi]; try { if(!(await lb.match(x))) await lb.put(x, await fetch(x, { mode: 'no-cors' })); } catch(e){} } } catch(e){}
       var i = 0;
       async function w(){
         while(i < urls.length){
