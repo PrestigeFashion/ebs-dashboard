@@ -3111,7 +3111,7 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     var pendiente = false;
     navigator.serviceWorker.addEventListener('message', function(ev){
       var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
-      if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) <= miFecha) return;
+      if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) < miFecha) return;
       hayNueva(d.fecha);
     });
     /* Si el equipo ya bajó una versión más nueva (p. ej. la página quedó abierta días), cambiar a esa. */
