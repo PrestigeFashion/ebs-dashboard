@@ -35,12 +35,12 @@ Sigue existiendo **Descargar HTML** (archivo con el stock del día); ese archivo
 
 ### 1. Publicar con GitHub Pages
 En el repo: *Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save*.
-El link queda en `https://prestigefashionpty.github.io/ebs-dashboard/`.
+El link queda en `https://prestigefashion.github.io/ebs-dashboard/`.
 Con la cuenta gratis de GitHub, el repo tiene que ser **público** para usar Pages.
 
 ### 2. Token de GitHub para Alex
 1. En GitHub, ve a *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*.
-2. En *Resource owner* elige `Prestigefashionpty`. En *Repository access* elige *Only select repositories* y marca este repo.
+2. En *Resource owner* elige `PrestigeFashion`. En *Repository access* elige *Only select repositories* y marca este repo.
 3. En *Permissions → Repository permissions → Contents* elige **Read and write**. Ponle un vencimiento de 1 año.
 4. En el dashboard, toca **Alex → ⚙️ Configuración**. Pega el token, revisa que el dueño, el repo, la rama y el archivo coincidan con el repo real, y toca **Guardar**. Después toca **Probar conexión**.
 

@@ -6,7 +6,7 @@
    "Enviar por WhatsApp": el pedido le llega al vendedor con un link que abre la orden con fotos.
    Los catálogos descargados en HTML también traen el botón de WhatsApp. */
 (function(){
-  var SITE_FALLBACK = 'https://prestigefashionpty.github.io/ebs-dashboard/';
+  var SITE_FALLBACK = 'https://prestigefashion.github.io/ebs-dashboard/';
   var SALT = 'attie-ebs-v1';
   var MAX_LINES = 40;
   // Vendedores fijos (se elige de la lista; siempre se puede escribir otro)

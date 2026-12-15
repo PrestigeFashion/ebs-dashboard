@@ -4,7 +4,7 @@
    Con GitHub Pages el sitio se actualiza solo en unos minutos.
    En los catálogos descargados para clientes (archivos locales) el botón no aparece. */
 (function(){
-  var CFG_DEF = { owner: 'Prestigefashionpty', repo: 'ebs-dashboard', branch: 'main', path: 'index.html' };
+  var CFG_DEF = { owner: 'PrestigeFashion', repo: 'ebs-dashboard', branch: 'main', path: 'index.html' };
   var PIC = 'https://tmpmulimph2.olk.topmanage.cloud/agent/pic.aspx';
   // Contraseña del botón Alex: aquí solo va su huella SHA-256 (la contraseña no aparece en el código).
   // Para cambiarla: SHA-256 de la nueva contraseña en minúsculas hex.
