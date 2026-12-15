@@ -35,7 +35,8 @@
     var rows = items.map(function(i){
       var pr = +i.precio || 0, reg = +(i.ps != null ? i.ps : (i.precio0 != null ? i.precio0 : pr)) || pr;
       return { ref: i.ref || '', marca: i.marca || '', desc: String(i.desc || '').replace(/\s+/g, ' ').trim(), color: i.color || '', grupo: i.grupo || '',
-               temp: i.temp || '', year: i.year || '', precio: pr, reg: reg > pr + 0.004 ? reg : pr, qty: +i.qty || 0, url: i.url || '' };
+               temp: i.temp || '', year: i.year || '', precio: pr, reg: reg > pr + 0.004 ? reg : pr, qty: +i.qty || 0, url: i.url || '',
+               img: window.fotoUrlExcel ? window.fotoUrlExcel(i) : '' };
     });
     var uds = rows.reduce(function(s, r){ return s + r.qty; }, 0);
     var tot = rows.reduce(function(s, r){ return s + r.qty * r.precio; }, 0);
@@ -59,19 +60,19 @@
   /* ---------- Excel ---------- */
   async function excel(D){
     await cargar('xlsx');
-    var H = ['#', 'Referencia', 'Marca', 'Descripción', 'Color', 'Grupo', 'Temporada', 'Año'];
+    var H = ['#', 'Foto', 'Referencia', 'Marca', 'Descripción', 'Color', 'Grupo', 'Temporada', 'Año'];
     if(D.oferta) H.push('Precio regular');
-    H.push('Precio', 'Cantidad', 'Subtotal', 'Foto');
+    H.push('Precio', 'Cantidad', 'Subtotal', 'Link foto');
     var top = [['Orden de compra · Grupo Attie'], ['Cliente', D.cl || '—'], ['Vendedor', D.vd || '—'], ['Fecha', hoy()], ['Inventario al', fechaDatos()], []];
     var aoa = top.concat([H]);
     D.rows.forEach(function(r, k){
-      var row = [k + 1, r.ref, r.marca, r.desc, r.color, r.grupo, r.temp, /^\d{4}$/.test(r.year) ? +r.year : r.year];
+      var row = [k + 1, '', r.ref, r.marca, r.desc, r.color, r.grupo, r.temp, /^\d{4}$/.test(r.year) ? +r.year : r.year];
       if(D.oferta) row.push(r.reg);
       row.push(r.precio, r.qty, Math.round(r.qty * r.precio * 100) / 100, r.url ? 'Ver foto' : '');
       aoa.push(row);
     });
     var h0 = top.length + 1, f1 = h0 + 1, f2 = h0 + D.rows.length;
-    var tot = H.map(function(){ return ''; }); tot[1] = 'TOTAL'; tot[3] = D.rows.length + ' referencias';
+    var tot = H.map(function(){ return ''; }); tot[2] = 'TOTAL'; tot[4] = D.rows.length + ' referencias';
     aoa.push(tot);
     var ws = XLSX.utils.aoa_to_sheet(aoa);
     var C = function(h){ return XLSX.utils.encode_col(H.indexOf(h)); };
@@ -80,9 +81,11 @@
     ws[C('Subtotal') + fila] = { t: 'n', f: 'SUM(' + C('Subtotal') + f1 + ':' + C('Subtotal') + f2 + ')', z: '"$"#,##0.00' };
     for(var r = f1; r <= f2; r++){
       ['Precio regular', 'Precio', 'Subtotal'].forEach(function(h){ if(H.indexOf(h) >= 0){ var c = ws[C(h) + r]; if(c) c.z = '"$"#,##0.00'; } });
-      var fc = ws[C('Foto') + r], it = D.rows[r - f1]; if(fc && it.url) fc.l = { Target: it.url };
+      var it = D.rows[r - f1], fc = ws[XLSX.utils.encode_col(H.length - 1) + r]; if(fc && it.url) fc.l = { Target: it.url };
+      if(it.img) ws['B' + r] = { t: 's', v: '', f: '_xlfn.IMAGE("' + it.img.replace(/"/g, '') + '")' };
     }
-    ws['!cols'] = H.map(function(h){ return { wch: ({ '#': 5, 'Referencia': 20, 'Marca': 20, 'Descripción': 44, 'Color': 16, 'Grupo': 20, 'Precio regular': 14 })[h] || 11 }; });
+    ws['!rows'] = []; for(var q = 0; q < aoa.length; q++) ws['!rows'].push(q >= f1 - 1 && q <= f2 - 1 ? { hpt: 62 } : { hpt: 18 });
+    ws['!cols'] = H.map(function(h){ return { wch: ({ '#': 5, 'Foto': 13, 'Referencia': 20, 'Marca': 20, 'Descripción': 44, 'Color': 16, 'Grupo': 20, 'Precio regular': 14 })[h] || 11 }; });
     ws['!autofilter'] = { ref: 'A' + h0 + ':' + XLSX.utils.encode_col(H.length - 1) + f2 };
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Pedido');

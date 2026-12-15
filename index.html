@@ -3383,6 +3383,7 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     if(!n && typeof chipFilters === 'object' && chipFilters) Object.keys(chipFilters).forEach(function(k){ n += (chipFilters[k] || []).length; });
     var qx = $('qx'); if(qx && qx.value.trim()) n++;
     if(typeof window.tallasActivas === 'function') n += window.tallasActivas();
+    if(typeof window.estadoActivo === 'function') n += window.estadoActivo();
     $('mb-fn').textContent = n ? n : '';
     if(document.activeElement !== inp && inp.value !== q.value){ inp.value = q.value; marca(); }
   }
@@ -3421,6 +3422,15 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
       })();
     });
   }
+  var MAXF = 3000; /* más fotos que esto pone muy lento a Excel */
+  function fotoUrl(p){
+    if(!p || !p.url) return '';
+    if(typeof p.fo === 'string' && !p.fo) return '';
+    var base = String(p.url).split('?')[0];
+    if(typeof p.fo === 'string' && p.fo) return base + '?' + p.fo + '&MaxSize=300';
+    return String(p.url).replace(/Original=Y/i, 'MaxSize=300');
+  }
+  window.fotoUrlExcel = fotoUrl;
   function fechaDatos(){ var f = $('fecha-pub'); return f ? f.textContent.replace(/^[^:]*:\s*/, '').trim() : ''; }
   function filtrosTexto(){
     var out = [], N = { cia: 'CIA', marca: 'Marca', temp: 'Temporada', year: 'Año', grupo: 'Grupo', color: 'Color' };
@@ -3430,6 +3440,8 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     if(qx && qx.value.trim()) out.push(['No contiene', qx.value.trim()]);
     if(mn && mn.value) out.push(['Unidades mínimas', mn.value]);
     if(mx && mx.value) out.push(['Unidades máximas', mx.value]);
+    try { if(window.estadoTexto && window.estadoTexto()) out.push(['Estado', window.estadoTexto()]); } catch(e){}
+    try { var tg = [].map.call(document.querySelectorAll('#tg-sec .tg-b.on:not(.todas)'), function(b){ return b.firstChild.nodeValue.trim(); }); if(tg.length) out.push(['Tallas grandes', tg.join(', ')]); } catch(e){}
     try { if(fotoMode === 'sin') out.push(['Foto', 'Sin foto']); else if(fotoMode === 'con') out.push(['Foto', 'Con foto']); } catch(e){}
     return out;
   }
@@ -3448,13 +3460,14 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     try {
       await cargar();
       var oferta = lista.some(function(p){ return p.ps > 0 && Math.abs(p.precio - p.ps) > 0.004; });
-      var H = ['CIA', 'Marca', 'Grupo', 'Referencia', 'Descripción', 'Color', 'Temporada', 'Año', 'Estado', 'Disponible (uds)', 'Precio SAP'];
+      var conFoto = lista.length <= MAXF;
+      var H = ['Foto', 'CIA', 'Marca', 'Grupo', 'Referencia', 'Descripción', 'Color', 'Temporada', 'Año', 'Estado', 'Disponible (uds)', 'Precio SAP'];
       if(oferta) H.push('Precio oferta');
-      H.push('Valor', 'Foto');
+      H.push('Valor', 'Link foto');
       var rows = [H];
       lista.forEach(function(p){
         var ps = +(p.ps != null ? p.ps : p.precio) || 0, pr = +p.precio || 0;
-        var r = [p.cia || '', p.marca || '', p.grupo || '', p.ref || '', (p.desc || '').replace(/\s+/g, ' ').trim(), p.color || '',
+        var r = ['', p.cia || '', p.marca || '', p.grupo || '', p.ref || '', (p.desc || '').replace(/\s+/g, ' ').trim(), p.color || '',
                  p.temp || '', /^\d{4}$/.test(p.year) ? +p.year : (p.year || ''), p.estado || '', +p.disp || 0, ps];
         if(oferta) r.push(pr);
         r.push(Math.round((+p.disp || 0) * pr * 100) / 100);
@@ -3462,11 +3475,11 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
         rows.push(r);
       });
       var n = lista.length, last = n + 1;
-      var tot = H.map(function(){ return ''; }); tot[0] = 'TOTAL'; tot[3] = n + ' productos';
+      var tot = H.map(function(){ return ''; }); tot[1] = 'TOTAL'; tot[4] = n + ' productos';
       rows.push(tot);
       var ws = XLSX.utils.aoa_to_sheet(rows);
       var col = function(i){ return XLSX.utils.encode_col(i); };
-      var iD = H.indexOf('Disponible (uds)'), iV = H.indexOf('Valor'), iF = H.indexOf('Foto');
+      var iD = H.indexOf('Disponible (uds)'), iV = H.indexOf('Valor'), iF = H.indexOf('Link foto');
       ws[col(iD) + (last + 1)] = { t: 'n', f: 'SUM(' + col(iD) + '2:' + col(iD) + last + ')', z: '#,##0' };
       ws[col(iV) + (last + 1)] = { t: 'n', f: 'SUM(' + col(iV) + '2:' + col(iV) + last + ')', z: '"$"#,##0.00' };
       for(var r = 2; r <= last; r++){
@@ -3475,12 +3488,17 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
         var p = lista[r - 2], fc = ws[col(iF) + r];
         if(fc && p.url && fc.v === 'Ver foto') fc.l = { Target: p.url };
       }
-      ws['!cols'] = H.map(function(h){ return { wch: ({ 'Descripción': 46, 'Marca': 22, 'Referencia': 20, 'Grupo': 18, 'Color': 16, 'Disponible (uds)': 15 })[h] || 12 }; });
+      if(conFoto){
+        for(var r2 = 2; r2 <= last; r2++){ var u = fotoUrl(lista[r2 - 2]); if(u) ws['A' + r2] = { t: 's', v: '', f: '_xlfn.IMAGE("' + u.replace(/"/g, '') + '")' }; }
+        ws['!rows'] = [{ hpt: 18 }].concat(lista.map(function(){ return { hpt: 62 }; }));
+      }
+      ws['!cols'] = H.map(function(h){ return { wch: ({ 'Foto': conFoto ? 13 : 4, 'Descripción': 46, 'Marca': 22, 'Referencia': 20, 'Grupo': 18, 'Color': 16, 'Disponible (uds)': 15 })[h] || 12 }; });
       ws['!autofilter'] = { ref: 'A1:' + col(H.length - 1) + last };
 
       var info = [['Catálogo Ventas · Grupo Attie'], [], ['Inventario EBS al', fechaDatos()], ['Descargado', (function(d){ var z = function(n){ return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); })(new Date())],
                   ['Productos', n], ['Unidades', lista.reduce(function(s, p){ return s + (+p.disp || 0); }, 0)], [], ['Filtros aplicados']];
       var f = filtrosTexto(); if(!f.length) f = [['(ninguno)', 'todo el inventario']];
+      info.splice(6, 0, ['Fotos', conFoto ? 'Columna A (Excel 365 o Google Sheets; si sale un aviso de seguridad, toca "Habilitar contenido")' : 'No incluidas: son más de ' + MAXF + ' productos. Filtra un poco más para que salgan.']);
       var wi = XLSX.utils.aoa_to_sheet(info.concat(f));
       wi['!cols'] = [{ wch: 22 }, { wch: 60 }];
 
@@ -3643,7 +3661,8 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     var rows = items.map(function(i){
       var pr = +i.precio || 0, reg = +(i.ps != null ? i.ps : (i.precio0 != null ? i.precio0 : pr)) || pr;
       return { ref: i.ref || '', marca: i.marca || '', desc: String(i.desc || '').replace(/\s+/g, ' ').trim(), color: i.color || '', grupo: i.grupo || '',
-               temp: i.temp || '', year: i.year || '', precio: pr, reg: reg > pr + 0.004 ? reg : pr, qty: +i.qty || 0, url: i.url || '' };
+               temp: i.temp || '', year: i.year || '', precio: pr, reg: reg > pr + 0.004 ? reg : pr, qty: +i.qty || 0, url: i.url || '',
+               img: window.fotoUrlExcel ? window.fotoUrlExcel(i) : '' };
     });
     var uds = rows.reduce(function(s, r){ return s + r.qty; }, 0);
     var tot = rows.reduce(function(s, r){ return s + r.qty * r.precio; }, 0);
@@ -3667,19 +3686,19 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
   /* ---------- Excel ---------- */
   async function excel(D){
     await cargar('xlsx');
-    var H = ['#', 'Referencia', 'Marca', 'Descripción', 'Color', 'Grupo', 'Temporada', 'Año'];
+    var H = ['#', 'Foto', 'Referencia', 'Marca', 'Descripción', 'Color', 'Grupo', 'Temporada', 'Año'];
     if(D.oferta) H.push('Precio regular');
-    H.push('Precio', 'Cantidad', 'Subtotal', 'Foto');
+    H.push('Precio', 'Cantidad', 'Subtotal', 'Link foto');
     var top = [['Orden de compra · Grupo Attie'], ['Cliente', D.cl || '—'], ['Vendedor', D.vd || '—'], ['Fecha', hoy()], ['Inventario al', fechaDatos()], []];
     var aoa = top.concat([H]);
     D.rows.forEach(function(r, k){
-      var row = [k + 1, r.ref, r.marca, r.desc, r.color, r.grupo, r.temp, /^\d{4}$/.test(r.year) ? +r.year : r.year];
+      var row = [k + 1, '', r.ref, r.marca, r.desc, r.color, r.grupo, r.temp, /^\d{4}$/.test(r.year) ? +r.year : r.year];
       if(D.oferta) row.push(r.reg);
       row.push(r.precio, r.qty, Math.round(r.qty * r.precio * 100) / 100, r.url ? 'Ver foto' : '');
       aoa.push(row);
     });
     var h0 = top.length + 1, f1 = h0 + 1, f2 = h0 + D.rows.length;
-    var tot = H.map(function(){ return ''; }); tot[1] = 'TOTAL'; tot[3] = D.rows.length + ' referencias';
+    var tot = H.map(function(){ return ''; }); tot[2] = 'TOTAL'; tot[4] = D.rows.length + ' referencias';
     aoa.push(tot);
     var ws = XLSX.utils.aoa_to_sheet(aoa);
     var C = function(h){ return XLSX.utils.encode_col(H.indexOf(h)); };
@@ -3688,9 +3707,11 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     ws[C('Subtotal') + fila] = { t: 'n', f: 'SUM(' + C('Subtotal') + f1 + ':' + C('Subtotal') + f2 + ')', z: '"$"#,##0.00' };
     for(var r = f1; r <= f2; r++){
       ['Precio regular', 'Precio', 'Subtotal'].forEach(function(h){ if(H.indexOf(h) >= 0){ var c = ws[C(h) + r]; if(c) c.z = '"$"#,##0.00'; } });
-      var fc = ws[C('Foto') + r], it = D.rows[r - f1]; if(fc && it.url) fc.l = { Target: it.url };
+      var it = D.rows[r - f1], fc = ws[XLSX.utils.encode_col(H.length - 1) + r]; if(fc && it.url) fc.l = { Target: it.url };
+      if(it.img) ws['B' + r] = { t: 's', v: '', f: '_xlfn.IMAGE("' + it.img.replace(/"/g, '') + '")' };
     }
-    ws['!cols'] = H.map(function(h){ return { wch: ({ '#': 5, 'Referencia': 20, 'Marca': 20, 'Descripción': 44, 'Color': 16, 'Grupo': 20, 'Precio regular': 14 })[h] || 11 }; });
+    ws['!rows'] = []; for(var q = 0; q < aoa.length; q++) ws['!rows'].push(q >= f1 - 1 && q <= f2 - 1 ? { hpt: 62 } : { hpt: 18 });
+    ws['!cols'] = H.map(function(h){ return { wch: ({ '#': 5, 'Foto': 13, 'Referencia': 20, 'Marca': 20, 'Descripción': 44, 'Color': 16, 'Grupo': 20, 'Precio regular': 14 })[h] || 11 }; });
     ws['!autofilter'] = { ref: 'A' + h0 + ':' + XLSX.utils.encode_col(H.length - 1) + f2 };
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Pedido');
@@ -3773,6 +3794,77 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
   var st = document.createElement('style');
   st.textContent = '#ped-xl,#ped-pdf{white-space:nowrap}@media(max-width:768px){#ped-xl,#ped-pdf{padding:5px 8px!important}#cart-total-units{font-size:12px!important}}';
   document.head.appendChild(st);
+})();
+</script>
+<script id="estado-ux">
+/* Filtro "Estado": Disponible / En camino (viene de EBS en el campo estado). */
+(function(){
+  if(window.__estadoUX) return; window.__estadoUX = true;
+  var $ = function(id){ return document.getElementById(id); };
+  if(typeof PRODUCTS === 'undefined' || !$('sidebar')) return;
+  var OPC = [['DISPONIBLE', '✅ Disponible'], ['EN CAMINO', '🚢 En camino']];
+  var cuenta = {}, uds = {};
+  PRODUCTS.forEach(function(p){ var e = p.estado || 'DISPONIBLE'; cuenta[e] = (cuenta[e] || 0) + 1; uds[e] = (uds[e] || 0) + (+p.disp || 0); });
+  if(!cuenta['EN CAMINO']) return;
+  var sel = {};
+  function activos(){ return Object.keys(sel).filter(function(k){ return sel[k]; }); }
+  window.estadoActivo = function(){ return activos().length ? 1 : 0; };
+  function fmt(n){ if(n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M'; return n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + 'K' : String(n); }
+
+  var st = document.createElement('style');
+  st.textContent =
+    '#es-sec{border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--surface2,transparent);margin-bottom:10px;}' +
+    '#es-sec .es-t{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}' +
+    '#es-sec .es-t b{font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);}' +
+    '#es-sec .es-t button{background:none;border:none;color:var(--accent);font-size:11px;cursor:pointer;padding:0;}' +
+    '#es-sec .es-c{display:flex;gap:6px;}' +
+    '#es-sec .es-b{flex:1;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:10px;padding:7px 8px;font-size:12px;font-weight:600;cursor:pointer;text-align:center;line-height:1.3;}' +
+    '#es-sec .es-b small{display:block;font-size:10px;font-weight:400;color:var(--muted);}' +
+    '#es-sec .es-b.on{background:var(--accent);border-color:var(--accent);color:#fff;}' +
+    '#es-sec .es-b.on small{color:rgba(255,255,255,.8);}';
+  document.head.appendChild(st);
+
+  var sec = document.createElement('div'); sec.id = 'es-sec';
+  /* Lo que viene en camino llega de EBS sin cantidad (0 uds): en ese caso los filtros cuentan referencias. */
+  var origAv = window.updateChipAvailability;
+  if(typeof origAv === 'function') window.updateChipAvailability = function(q, minV, maxV){
+    var r = origAv.apply(this, arguments);
+    var a = activos(); if(!(a.length === 1 && a[0] === 'EN CAMINO') || typeof matchesFilters !== 'function') return r;
+    ['cia', 'marca', 'temp', 'year', 'grupo', 'color'].forEach(function(f){
+      var n = new Map();
+      for(var i = 0; i < PRODUCTS.length; i++){ var p = PRODUCTS[i]; if(matchesFilters(p, f, q, minV, maxV)) n.set(p[f], (n.get(p[f]) || 0) + 1); }
+      document.querySelectorAll('[data-filter="' + f + '"]').forEach(function(ch){ var b = ch.querySelector('.chip-badge'); if(b) b.textContent = (typeof fmtK === 'function' ? fmtK(n.get(ch.dataset.val) || 0) : (n.get(ch.dataset.val) || 0)) + ' refs'; });
+    });
+    return r;
+  };
+  sec.innerHTML = '<div class="es-t"><b>📦 Estado</b><button type="button" id="es-limpiar">Limpiar</button></div><div class="es-c">' +
+    OPC.map(function(o){ return '<button type="button" class="es-b" data-v="' + o[0] + '">' + o[1] + '<small>' + fmt(cuenta[o[0]] || 0) + ' refs · ' + fmt(uds[o[0]] || 0) + ' uds</small></button>'; }).join('') + '</div>';
+  var sb = $('sidebar'), ancla = $('tg-sec') || sb.querySelector('.filter-section');
+  if(ancla) ancla.parentNode.insertBefore(sec, ancla); else sb.appendChild(sec);
+
+  function pintar(){
+    sec.querySelectorAll('.es-b').forEach(function(b){ b.classList.toggle('on', !!sel[b.dataset.v]); });
+    $('es-limpiar').style.visibility = activos().length ? 'visible' : 'hidden';
+  }
+  sec.addEventListener('click', function(e){
+    var b = e.target.closest('.es-b');
+    if(b) sel[b.dataset.v] = !sel[b.dataset.v];
+    else if(e.target.id === 'es-limpiar') sel = {};
+    else return;
+    if(activos().length === OPC.length) sel = {}; /* los dos = todo */
+    pintar();
+    if(typeof applyFilters === 'function') applyFilters();
+  });
+  pintar();
+
+  var origEx = window.exOut;
+  if(typeof origEx === 'function') window.exOut = function(p){
+    if(origEx.apply(this, arguments)) return true;
+    var a = activos(); return a.length > 0 && a.indexOf(p.estado || 'DISPONIBLE') < 0;
+  };
+  var origAll = window.clearAllFilters;
+  if(typeof origAll === 'function') window.clearAllFilters = function(){ sel = {}; pintar(); return origAll.apply(this, arguments); };
+  window.estadoTexto = function(){ var a = activos(); return a.length ? a.map(function(k){ return k === 'EN CAMINO' ? 'En camino' : 'Disponible'; }).join(', ') : ''; };
 })();
 </script>
 </body>

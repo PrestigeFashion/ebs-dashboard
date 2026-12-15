@@ -89,6 +89,7 @@
     if(!n && typeof chipFilters === 'object' && chipFilters) Object.keys(chipFilters).forEach(function(k){ n += (chipFilters[k] || []).length; });
     var qx = $('qx'); if(qx && qx.value.trim()) n++;
     if(typeof window.tallasActivas === 'function') n += window.tallasActivas();
+    if(typeof window.estadoActivo === 'function') n += window.estadoActivo();
     $('mb-fn').textContent = n ? n : '';
     if(document.activeElement !== inp && inp.value !== q.value){ inp.value = q.value; marca(); }
   }
