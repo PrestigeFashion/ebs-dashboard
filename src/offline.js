@@ -13,20 +13,49 @@
     navigator.serviceWorker.register('sw.js').catch(function(e){ console.warn('sw', e); });
     /* la página sale al instante de lo guardado; si llega inventario nuevo, avisar o recargar */
     var t0 = Date.now();
-    navigator.serviceWorker.addEventListener('message', function(ev){
-      var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
-      var vacio = typeof cart === 'undefined' || !Object.keys(cart).length;
-      var ocupado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-      if(Date.now() - t0 < 8000 && vacio && !ocupado){ location.reload(); return; }
+    function fechaNum(t){ var m = String(t || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? +(m[3] + m[2] + m[1]) : 0; }
+    var miFecha = fechaNum(($('fecha-pub') || {}).textContent);
+    /* ¿Se puede recargar sin molestar? El pedido queda guardado en el equipo, así que solo esperamos
+       si la persona está escribiendo o tiene una ventana abierta. */
+    function libre(){
+      var a = document.activeElement;
+      if(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return false;
+      return ![].some.call(document.querySelectorAll('.modal-overlay,#qs-ov,#off-modal,#alex-modal'), function(e){ return getComputedStyle(e).display !== 'none'; });
+    }
+    var autoHasta = Date.now() + 10000; /* recarga sola solo al abrir o al volver a la app; si ya está usándola, avisa */
+    function hayNueva(fecha){
+      if(document.visibilityState === 'visible' && Date.now() < autoHasta && libre()){ location.reload(); return; }
+      if(document.visibilityState !== 'visible'){ pendiente = true; return; }
       var nb = $('off-new');
       if(!nb){ nb = document.createElement('div'); nb.id = 'off-new'; document.body.appendChild(nb); }
-      nb.innerHTML = '📦 Hay inventario nuevo' + (d.fecha ? ' (' + d.fecha + ')' : '') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
+      nb.innerHTML = '📦 Hay inventario nuevo' + (fecha ? ' (' + fecha + ')' : '') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
       nb.querySelector('button').onclick = function(){ location.reload(); };
       nb.querySelector('.nx').onclick = function(){ nb.remove(); };
+    }
+    var pendiente = false;
+    navigator.serviceWorker.addEventListener('message', function(ev){
+      var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
+      if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) <= miFecha) return;
+      hayNueva(d.fecha);
+    });
+    /* Si el equipo ya bajó una versión más nueva (p. ej. la página quedó abierta días), cambiar a esa. */
+    async function comparar(){
+      try {
+        var c = await caches.open('cv-pagina-v1'), r = await c.match('./'); if(!r) return;
+        var t = await r.text(), m = t.match(/Actualizado: ([0-9\/]+)/);
+        if(m && fechaNum(m[1]) > miFecha) hayNueva(m[1]);
+      } catch(e){}
+    }
+    setTimeout(comparar, 3000);
+    var oculto = 0;
+    document.addEventListener('visibilitychange', function(){
+      if(document.visibilityState === 'hidden'){ oculto = Date.now(); return; }
+      if(pendiente){ pendiente = false; if(libre()){ location.reload(); return; } }
+      if(Date.now() - oculto > 2 * 60 * 1000){ autoHasta = Date.now() + 10000; pedirRevision(); setTimeout(comparar, 1500); }
     });
     function pedirRevision(){ if(navigator.onLine && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('revisar'); }
     window.addEventListener('online', pedirRevision);
-    setInterval(pedirRevision, 30 * 60 * 1000);
+    setInterval(function(){ pedirRevision(); setTimeout(comparar, 60000); }, 30 * 60 * 1000);
     var mf = document.querySelector('link[rel=manifest]');
     if(!mf){ mf = document.createElement('link'); mf.rel = 'manifest'; mf.href = 'manifest.webmanifest'; document.head.appendChild(mf); }
     if(!document.querySelector('meta[name=theme-color]')){ var tc = document.createElement('meta'); tc.name = 'theme-color'; tc.content = '#0f1117'; document.head.appendChild(tc); }

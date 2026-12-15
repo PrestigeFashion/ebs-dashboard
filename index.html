@@ -3089,20 +3089,49 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
     navigator.serviceWorker.register('sw.js').catch(function(e){ console.warn('sw', e); });
     /* la página sale al instante de lo guardado; si llega inventario nuevo, avisar o recargar */
     var t0 = Date.now();
-    navigator.serviceWorker.addEventListener('message', function(ev){
-      var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
-      var vacio = typeof cart === 'undefined' || !Object.keys(cart).length;
-      var ocupado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-      if(Date.now() - t0 < 8000 && vacio && !ocupado){ location.reload(); return; }
+    function fechaNum(t){ var m = String(t || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? +(m[3] + m[2] + m[1]) : 0; }
+    var miFecha = fechaNum(($('fecha-pub') || {}).textContent);
+    /* ¿Se puede recargar sin molestar? El pedido queda guardado en el equipo, así que solo esperamos
+       si la persona está escribiendo o tiene una ventana abierta. */
+    function libre(){
+      var a = document.activeElement;
+      if(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return false;
+      return ![].some.call(document.querySelectorAll('.modal-overlay,#qs-ov,#off-modal,#alex-modal'), function(e){ return getComputedStyle(e).display !== 'none'; });
+    }
+    var autoHasta = Date.now() + 10000; /* recarga sola solo al abrir o al volver a la app; si ya está usándola, avisa */
+    function hayNueva(fecha){
+      if(document.visibilityState === 'visible' && Date.now() < autoHasta && libre()){ location.reload(); return; }
+      if(document.visibilityState !== 'visible'){ pendiente = true; return; }
       var nb = $('off-new');
       if(!nb){ nb = document.createElement('div'); nb.id = 'off-new'; document.body.appendChild(nb); }
-      nb.innerHTML = '📦 Hay inventario nuevo' + (d.fecha ? ' (' + d.fecha + ')' : '') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
+      nb.innerHTML = '📦 Hay inventario nuevo' + (fecha ? ' (' + fecha + ')' : '') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
       nb.querySelector('button').onclick = function(){ location.reload(); };
       nb.querySelector('.nx').onclick = function(){ nb.remove(); };
+    }
+    var pendiente = false;
+    navigator.serviceWorker.addEventListener('message', function(ev){
+      var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
+      if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) <= miFecha) return;
+      hayNueva(d.fecha);
+    });
+    /* Si el equipo ya bajó una versión más nueva (p. ej. la página quedó abierta días), cambiar a esa. */
+    async function comparar(){
+      try {
+        var c = await caches.open('cv-pagina-v1'), r = await c.match('./'); if(!r) return;
+        var t = await r.text(), m = t.match(/Actualizado: ([0-9\/]+)/);
+        if(m && fechaNum(m[1]) > miFecha) hayNueva(m[1]);
+      } catch(e){}
+    }
+    setTimeout(comparar, 3000);
+    var oculto = 0;
+    document.addEventListener('visibilitychange', function(){
+      if(document.visibilityState === 'hidden'){ oculto = Date.now(); return; }
+      if(pendiente){ pendiente = false; if(libre()){ location.reload(); return; } }
+      if(Date.now() - oculto > 2 * 60 * 1000){ autoHasta = Date.now() + 10000; pedirRevision(); setTimeout(comparar, 1500); }
     });
     function pedirRevision(){ if(navigator.onLine && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('revisar'); }
     window.addEventListener('online', pedirRevision);
-    setInterval(pedirRevision, 30 * 60 * 1000);
+    setInterval(function(){ pedirRevision(); setTimeout(comparar, 60000); }, 30 * 60 * 1000);
     var mf = document.querySelector('link[rel=manifest]');
     if(!mf){ mf = document.createElement('link'); mf.rel = 'manifest'; mf.href = 'manifest.webmanifest'; document.head.appendChild(mf); }
     if(!document.querySelector('meta[name=theme-color]')){ var tc = document.createElement('meta'); tc.name = 'theme-color'; tc.content = '#0f1117'; document.head.appendChild(tc); }
@@ -3367,6 +3396,126 @@ function esc(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
   function carrito(){ var t = badge ? badge.textContent.trim() : ''; $('mb-cn').textContent = (t && t !== '0') ? t : ''; }
   if(badge) new MutationObserver(carrito).observe(badge, { childList: true, characterData: true, subtree: true });
   carrito();
+})();
+</script>
+<script id="excel-ux">
+/* Botón "📊 Excel": baja en Excel exactamente lo que estás viendo con tus filtros
+   (búsqueda, marca, temporada, año, grupo, color, CIA, sin foto, etc.).
+   Solo en la vista interna (no sale en los links de cliente). Funciona sin internet si SheetJS ya quedó guardado. */
+(function(){
+  if(window.__excelUX) return; window.__excelUX = true;
+  var $ = function(id){ return document.getElementById(id); };
+  var SRC = ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+             'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'];
+
+  function cargar(){
+    if(window.XLSX) return Promise.resolve();
+    return new Promise(function(res, rej){
+      var k = 0;
+      (function sig(){
+        if(k >= SRC.length) return rej(new Error('No se pudo cargar el generador de Excel. Revisa la conexión.'));
+        var s = document.createElement('script'); s.src = SRC[k++];
+        s.onload = function(){ window.XLSX ? res() : sig(); }; s.onerror = sig;
+        document.head.appendChild(s);
+      })();
+    });
+  }
+  function fechaDatos(){ var f = $('fecha-pub'); return f ? f.textContent.replace(/^[^:]*:\s*/, '').trim() : ''; }
+  function filtrosTexto(){
+    var out = [], N = { cia: 'CIA', marca: 'Marca', temp: 'Temporada', year: 'Año', grupo: 'Grupo', color: 'Color' };
+    try { Object.keys(chipFilters).forEach(function(k){ if(chipFilters[k].length) out.push([N[k] || k, chipFilters[k].join(', ')]); }); } catch(e){}
+    var q = $('q'), qx = $('qx'), mn = $('f-min'), mx = $('f-max');
+    if(q && q.value.trim()) out.push(['Búsqueda', q.value.trim()]);
+    if(qx && qx.value.trim()) out.push(['No contiene', qx.value.trim()]);
+    if(mn && mn.value) out.push(['Unidades mínimas', mn.value]);
+    if(mx && mx.value) out.push(['Unidades máximas', mx.value]);
+    try { if(fotoMode === 'sin') out.push(['Foto', 'Sin foto']); else if(fotoMode === 'con') out.push(['Foto', 'Con foto']); } catch(e){}
+    return out;
+  }
+  function nombreArchivo(){
+    var t = 'Grupo Attie';
+    try { if(chipFilters.marca.length === 1) t = chipFilters.marca[0]; else if(chipFilters.grupo.length === 1) t = chipFilters.grupo[0]; } catch(e){}
+    var d = new Date(), dd = ('0' + d.getDate()).slice(-2), mm = ('0' + (d.getMonth() + 1)).slice(-2);
+    return ('Inventario EBS - ' + t + ' - ' + dd + '-' + mm + '-' + d.getFullYear()).replace(/[\\\/:*?"<>|]+/g, ' ') + '.xlsx';
+  }
+
+  async function bajar(btn){
+    var lista = (typeof filtered !== 'undefined' && filtered) ? filtered.slice() : [];
+    if(!lista.length){ alert('No hay productos con los filtros actuales.'); return; }
+    var txt = btn ? btn.innerHTML : '';
+    if(btn){ btn.disabled = true; btn.innerHTML = '⏳ Generando…'; }
+    try {
+      await cargar();
+      var oferta = lista.some(function(p){ return p.ps > 0 && Math.abs(p.precio - p.ps) > 0.004; });
+      var H = ['CIA', 'Marca', 'Grupo', 'Referencia', 'Descripción', 'Color', 'Temporada', 'Año', 'Estado', 'Disponible (uds)', 'Precio SAP'];
+      if(oferta) H.push('Precio oferta');
+      H.push('Valor', 'Foto');
+      var rows = [H];
+      lista.forEach(function(p){
+        var ps = +(p.ps != null ? p.ps : p.precio) || 0, pr = +p.precio || 0;
+        var r = [p.cia || '', p.marca || '', p.grupo || '', p.ref || '', (p.desc || '').replace(/\s+/g, ' ').trim(), p.color || '',
+                 p.temp || '', /^\d{4}$/.test(p.year) ? +p.year : (p.year || ''), p.estado || '', +p.disp || 0, ps];
+        if(oferta) r.push(pr);
+        r.push(Math.round((+p.disp || 0) * pr * 100) / 100);
+        r.push(p.url ? (typeof p.fo === 'string' && !p.fo ? 'Sin foto' : 'Ver foto') : 'Sin foto');
+        rows.push(r);
+      });
+      var n = lista.length, last = n + 1;
+      var tot = H.map(function(){ return ''; }); tot[0] = 'TOTAL'; tot[3] = n + ' productos';
+      rows.push(tot);
+      var ws = XLSX.utils.aoa_to_sheet(rows);
+      var col = function(i){ return XLSX.utils.encode_col(i); };
+      var iD = H.indexOf('Disponible (uds)'), iV = H.indexOf('Valor'), iF = H.indexOf('Foto');
+      ws[col(iD) + (last + 1)] = { t: 'n', f: 'SUM(' + col(iD) + '2:' + col(iD) + last + ')', z: '#,##0' };
+      ws[col(iV) + (last + 1)] = { t: 'n', f: 'SUM(' + col(iV) + '2:' + col(iV) + last + ')', z: '"$"#,##0.00' };
+      for(var r = 2; r <= last; r++){
+        var c = ws[col(iD) + r]; if(c) c.z = '#,##0';
+        ['Precio SAP', 'Precio oferta', 'Valor'].forEach(function(h){ var i = H.indexOf(h); if(i >= 0){ var x = ws[col(i) + r]; if(x) x.z = '"$"#,##0.00'; } });
+        var p = lista[r - 2], fc = ws[col(iF) + r];
+        if(fc && p.url && fc.v === 'Ver foto') fc.l = { Target: p.url };
+      }
+      ws['!cols'] = H.map(function(h){ return { wch: ({ 'Descripción': 46, 'Marca': 22, 'Referencia': 20, 'Grupo': 18, 'Color': 16, 'Disponible (uds)': 15 })[h] || 12 }; });
+      ws['!autofilter'] = { ref: 'A1:' + col(H.length - 1) + last };
+
+      var info = [['Catálogo Ventas · Grupo Attie'], [], ['Inventario EBS al', fechaDatos()], ['Descargado', (function(d){ var z = function(n){ return ('0' + n).slice(-2); }; return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); })(new Date())],
+                  ['Productos', n], ['Unidades', lista.reduce(function(s, p){ return s + (+p.disp || 0); }, 0)], [], ['Filtros aplicados']];
+      var f = filtrosTexto(); if(!f.length) f = [['(ninguno)', 'todo el inventario']];
+      var wi = XLSX.utils.aoa_to_sheet(info.concat(f));
+      wi['!cols'] = [{ wch: 22 }, { wch: 60 }];
+
+      var wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Inventario');
+      XLSX.utils.book_append_sheet(wb, wi, 'Filtros');
+      XLSX.writeFile(wb, nombreArchivo());
+    } catch(e){
+      alert(e.message || String(e));
+    } finally {
+      if(btn){ btn.disabled = false; btn.innerHTML = txt; }
+    }
+  }
+  window.bajarExcelFiltrado = bajar;
+
+  /* botón en la barra de arriba (vista interna) */
+  var b = document.createElement('button');
+  b.id = 'xl-btn'; b.type = 'button'; b.className = 'btn-icon cl-internal'; b.title = 'Bajar en Excel lo que estás viendo con tus filtros';
+  b.innerHTML = '📊 Excel';
+  b.onclick = function(){ bajar(b); };
+  var nav = document.querySelector('.nav-right'), ref = $('cart-btn-icon');
+  if(nav){ if(ref && ref.parentNode === nav) nav.insertBefore(b, ref); else nav.appendChild(b); }
+
+  /* también dentro de 📋 Catálogo */
+  var cat = document.querySelector('#catalog-modal .modal-body');
+  if(cat && !$('xl-cat')){
+    var b2 = document.createElement('button');
+    b2.id = 'xl-cat'; b2.type = 'button'; b2.className = 'btn cl-internal';
+    b2.style.cssText = 'width:100%;margin-top:8px;';
+    b2.innerHTML = '📊 Descargar Excel (lo filtrado)';
+    b2.onclick = function(){ bajar(b2); };
+    cat.appendChild(b2);
+  }
+  var st = document.createElement('style');
+  st.textContent = 'html.cl-mode #xl-btn,html.cl-file #xl-btn,html.cl-mode #xl-cat,html.cl-file #xl-cat{display:none!important}';
+  document.head.appendChild(st);
 })();
 </script>
 </body>
