@@ -28,7 +28,7 @@
       if(document.visibilityState !== 'visible'){ pendiente = true; return; }
       var nb = $('off-new');
       if(!nb){ nb = document.createElement('div'); nb.id = 'off-new'; document.body.appendChild(nb); }
-      nb.innerHTML = '📦 Hay inventario nuevo' + (fecha ? ' (' + fecha + ')' : '') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
+      nb.innerHTML = (fecha && fechaNum(fecha) > miFecha ? '📦 Hay inventario nuevo (' + fecha + ')' : '✨ Hay una versión nueva de la página') + ' <button type="button">Actualizar</button><button type="button" class="nx">✕</button>';
       nb.querySelector('button').onclick = function(){ location.reload(); };
       nb.querySelector('.nx').onclick = function(){ nb.remove(); };
     }
@@ -39,11 +39,18 @@
       hayNueva(d.fecha);
     });
     /* Si el equipo ya bajó una versión más nueva (p. ej. la página quedó abierta días), cambiar a esa. */
+    /* Qué versión es esta página: la que estaba guardada al abrirla (la página se sirve desde lo guardado). */
+    var miEtag = null;
+    try { caches.open('cv-pagina-v1').then(function(c){ return c.match('./'); }).then(function(r){ if(r && miEtag === null) miEtag = r.headers.get('etag') || ''; }); } catch(e){}
     async function comparar(){
       try {
         var c = await caches.open('cv-pagina-v1'), r = await c.match('./'); if(!r) return;
+        var et = r.headers.get('etag') || '';
+        if(miEtag === null){ miEtag = et; return; }
+        if(!et || et === miEtag) return;
         var t = await r.text(), m = t.match(/Actualizado: ([0-9\/]+)/);
-        if(m && fechaNum(m[1]) > miFecha) hayNueva(m[1]);
+        if(m && fechaNum(m[1]) < miFecha) return;
+        hayNueva(m ? m[1] : '');
       } catch(e){}
     }
     setTimeout(comparar, 3000);
