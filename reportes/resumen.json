@@ -1,22 +1,22 @@
 {
-  "fecha": "2026-12-18T13:37-05:00",
-  "productos": 26401,
-  "disponibles": 20484,
-  "en_camino": 5917,
-  "unidades": 1095558,
+  "fecha": "2026-12-19T11:04-05:00",
+  "productos": 26389,
+  "disponibles": 20515,
+  "en_camino": 5874,
+  "unidades": 1098601,
   "marcas": 60,
-  "con_foto": 25404,
-  "productos_antes": 26162,
-  "sin_precio_lista3": 4964,
+  "con_foto": 25392,
+  "productos_antes": 26401,
+  "sin_precio_lista3": 4963,
   "sin_precio_por_origen": {
-    "sin precio": 2214,
+    "sin precio": 2213,
     "anterior": 2750
   },
-  "no_publicados_sin_precio": 2214,
+  "no_publicados_sin_precio": 2213,
   "fotos": {
-    "revisadas": 2403,
-    "con_foto_real": 16972,
-    "sin_foto": 9428,
+    "revisadas": 2421,
+    "con_foto_real": 16963,
+    "sin_foto": 9425,
     "sin_revisar": 1,
     "sin_respuesta": 1
   }
