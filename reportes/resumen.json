@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-20T11:10-05:00",
+  "fecha": "2026-12-21T15:22-05:00",
   "productos": 26389,
   "disponibles": 20515,
   "en_camino": 5874,
@@ -14,7 +14,7 @@
   },
   "no_publicados_sin_precio": 2213,
   "fotos": {
-    "revisadas": 2650,
+    "revisadas": 2625,
     "con_foto_real": 16963,
     "sin_foto": 9425,
     "sin_revisar": 1,
