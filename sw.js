@@ -28,6 +28,7 @@ function fechaDe(txt){ var m = /Actualizado:\s*([0-9\/]+)/.exec(txt || ''); retu
 
 /* baja la página de internet y, si cambió, la guarda y avisa a las pestañas abiertas */
 var revisando = null, revisandoDesde = 0;
+var servido = {};   /* qué versión (ETag) se le dio a cada pestaña al abrir */
 function revisar(){
   if(revisando && Date.now() - revisandoDesde < 20000) return revisando;   // una revisión colgada no frena las siguientes
   revisandoDesde = Date.now();
@@ -73,8 +74,20 @@ function recortar(){
   }).then(function(){ recortando = false; }, function(){ recortando = false; });
 }
 
+/* La página pide 'revisar': se revisa internet y se le contesta qué versión tiene guardada el equipo,
+   para que la página sepa si ella es vieja (aunque el aviso de la revisión al abrir no le haya llegado). */
 self.addEventListener('message', function(e){
-  if(e.data === 'revisar') e.waitUntil ? e.waitUntil(revisar()) : revisar();
+  var d = e.data, tipo = typeof d === 'string' ? d : (d && d.tipo);
+  if(tipo !== 'revisar') return;
+  var src = e.source;
+  var p = revisar().then(function(){
+    return caches.open(PAGINA).then(function(c){ return c.match('./'); }).then(function(r){
+      if(!r || !src) return;
+      var et = r.headers.get('etag') || '';
+      return r.clone().text().then(function(t){ src.postMessage({ tipo: 'estado', servido: servido[src.id] || null, actual: et, fecha: fechaDe(t) }); });
+    });
+  }).catch(function(){});
+  if(e.waitUntil) e.waitUntil(p);
 });
 
 self.addEventListener('fetch', function(e){
@@ -86,7 +99,7 @@ self.addEventListener('fetch', function(e){
   if(req.mode === 'navigate' && url.origin === self.location.origin){
     e.respondWith(caches.open(PAGINA).then(function(c){
       return c.match('./').then(function(hit){
-        if(hit){ e.waitUntil(revisar()); return hit; }       // al instante desde el equipo
+        if(hit){ var id = e.resultingClientId || e.clientId; if(id) servido[id] = hit.headers.get('etag') || ''; e.waitUntil(revisar()); return hit; }       // al instante desde el equipo
         return fetch(req).then(function(r){
           if(r && r.ok){ var copia = r.clone(); c.put('./', copia); }
           return r;

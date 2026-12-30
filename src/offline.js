@@ -34,7 +34,15 @@
     }
     var pendiente = false;
     navigator.serviceWorker.addEventListener('message', function(ev){
-      var d = ev.data || {}; if(d.tipo !== 'nueva-version') return;
+      var d = ev.data || {};
+      if(d.tipo === 'estado'){
+        /* respuesta a 'revisar': ¿lo que tiene guardado el equipo es distinto de esta página? */
+        var mio = d.servido || miEtag;
+        if(!mio || !d.actual || mio === d.actual) return;
+        if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) < miFecha) return;
+        hayNueva(d.fecha); return;
+      }
+      if(d.tipo !== 'nueva-version') return;
       if(d.fecha && fechaNum(d.fecha) && fechaNum(d.fecha) < miFecha) return;
       hayNueva(d.fecha);
     });
@@ -54,6 +62,7 @@
       } catch(e){}
     }
     setTimeout(comparar, 3000);
+    setTimeout(function(){ pedirRevision(); }, 1200);   /* al abrir: revisar y que el equipo conteste si esta página es vieja */
     var oculto = 0;
     document.addEventListener('visibilitychange', function(){
       if(document.visibilityState === 'hidden'){ oculto = Date.now(); return; }
